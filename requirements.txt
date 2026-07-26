@@ -1,0 +1,9 @@
+requests
+chromadb
+streamlit
+flashrank
+langchain-community
+langchain-text-splitters
+rank-bm25
+sentence-transformers
+pypdf

@@ -1,0 +1,5 @@
+Bu RAG projesinde veritabani olarak hafif ve sunucusuz olan SQLite kullanilmistir.
+Projenin ana yapay zeka modeli olarak Microsoft'un guclu yerel modeli Phi-4 tercih edilmistir.
+Metinleri anlamli sayilara (vektorlere) donusturmek icin Qwen 3 altyapisi kullanilmistir.
+RAG sistemi, yapay zekanin uydurma (hallusinasyon) yapmasini engelleyerek sadece yerel verilerden cevap uretmesini saglar.
+Sistem tamamen yerel (local) calistigi icin internete ihtiyac duymaz ve %100 veri gizliligi saglar.

@@ -1,0 +1,2 @@
+Foundry Local, bilgisayarınızda yapay zeka modellerini yerel olarak çalıştırmanızı sağlayan bir araçtır.
+Bu projede veri tabanı olarak ChromaDB, LLM olarak ise Microsoft Phi-4 modeli kullanılmaktadır.

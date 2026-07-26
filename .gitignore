@@ -1,0 +1,17 @@
+﻿# Sanal ortam
+venv/
+
+# ChromaDB
+chroma_db/
+
+# Python cache
+__pycache__/
+
+# SQLite veritabanı
+rag_documents.db
+
+# VS Code
+.vscode/
+
+# Python cache dosyaları
+*.pyc
