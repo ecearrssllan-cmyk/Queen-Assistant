@@ -4,6 +4,7 @@ import json
 import tempfile
 import requests
 import streamlit as st
+import sqlite3
 from PIL import Image
 
 # ChromaDB & Embeddings
@@ -125,8 +126,6 @@ HIZLI_CEVAPLAR = {
     "günaydın": "Günaydın! Sarayda harika bir gün geçirmeni dilerim.",
     "iyi akşamlar": "İyi akşamlar! Akşam sohbeti veya çalışması için hazırım.",
     "ufuk kimdir": "Ufuk sarayın en parlak, vizyoner ve projeyi yöneten dahi kurucusudur!",
-    
-
 }
 
 @st.cache_resource
@@ -140,8 +139,22 @@ def load_reranker():
 embedding_function = load_embedding_model()
 ranker = load_reranker()
 
+# ChromaDB İstemcisi
 chroma_client = chromadb.PersistentClient(path="./chroma_db")
 collection = chroma_client.get_or_create_collection(name="ders_notlari")
+
+# --- SQLite Veritabanı Entegrasyonu ---
+conn = sqlite3.connect("queen_assistant.db", check_same_thread=False)
+cursor = conn.cursor()
+cursor.execute("""
+CREATE TABLE IF NOT EXISTS documents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    filename TEXT,
+    page INTEGER,
+    chunk TEXT
+)
+""")
+conn.commit()
 
 def reciprocal_rank_fusion(dense_results, sparse_results, k=60):
     scores = {}
@@ -361,16 +374,32 @@ with st.sidebar:
                     pages = loader.load()
                     text_splitter = RecursiveCharacterTextSplitter(chunk_size=500, chunk_overlap=50)
                     chunks = text_splitter.split_documents(pages)
+                    
                     documents, metadatas, ids = [], [], []
+                    sqlite_data = []
+                    
                     for idx, chunk in enumerate(chunks):
-                        documents.append(chunk.page_content)
-                        metadatas.append({"source": uploaded_file.name, "page": chunk.metadata.get("page", 0) + 1})
-                        ids.append(f"{uploaded_file.name}_p{chunk.metadata.get('page', 0) + 1}_c{idx}")
+                        page_num = chunk.metadata.get("page", 0) + 1
+                        doc_text = chunk.page_content
+                        
+                        documents.append(doc_text)
+                        metadatas.append({"source": uploaded_file.name, "page": page_num})
+                        ids.append(f"{uploaded_file.name}_p{page_num}_c{idx}")
+                        
+                        # SQLite için kayıt listesine ekle
+                        sqlite_data.append((uploaded_file.name, page_num, doc_text))
+                    
+                    # ChromaDB'ye ekle
                     embeddings = embedding_function.embed_documents(documents)
                     collection.add(documents=documents, embeddings=embeddings, metadatas=metadatas, ids=ids)
+                    
+                    # SQLite'a kaydet
+                    cursor.executemany("INSERT INTO documents (filename, page, chunk) VALUES (?, ?, ?)", sqlite_data)
+                    conn.commit()
+                    
                     os.remove(tmp_path)
                     st.session_state[file_key] = True
-                    st.success(f"👑 '{uploaded_file.name}' arşive eklendi!")
+                    st.success(f"👑 '{uploaded_file.name}' arşive ve SQLite veritabanına eklendi!")
                     
             elif file_extension in ["png", "jpg", "jpeg"]:
                 st.image(uploaded_file, caption="Yüklenen Görsel", use_container_width=True)
@@ -384,6 +413,9 @@ with st.sidebar:
                             metadatas=[{"source": uploaded_file.name, "type": "image"}],
                             ids=[f"img_{uploaded_file.name}"]
                         )
+                        # SQLite'a görsel kaydı
+                        cursor.execute("INSERT INTO documents (filename, page, chunk) VALUES (?, ?, ?)", (uploaded_file.name, 0, img_doc))
+                        conn.commit()
                     except Exception:
                         pass
                     st.session_state[file_key] = True
@@ -420,14 +452,13 @@ if soru := st.chat_input("Sarayda bir şeyler sorun...", key="benzersiz_chat_inp
     else:
         kaliteli_docs = []
         
-        # 2. Aşama: Akıllı Belge Filtresi (Sadece kullanıcı dosya/belge ile ilgili kelimeler kullanırsa arama yapılır)
+        # 2. Aşama: Akıllı Belge Filtresi
         RAG_KEYWORDS = [
             "belge", "pdf", "dosya", "görsel", "resim", "fotoğraf", 
             "not", "notlar", "slayt", "kitap", "çalışma", "analiz", "özet", 
             "oku", "bak", "dosyada", "pdfte", "belgede", "sayfa", "ne anlatıyor", "bu"
         ]
         
-        # Artık veritabanında dosya olsa BİLE sadece kullanıcı özellikle bu kelimelerden birini sorarsa PDF'e bakar!
         rag_gerekli = any(k in soru.lower() for k in RAG_KEYWORDS) and collection.count() > 0
 
         if rag_gerekli:
